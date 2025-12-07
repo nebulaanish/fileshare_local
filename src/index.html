@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Local Share</title>
+    <!-- Import JSZip for folder compression -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2rem auto; padding: 0 1rem; background: #f4f4f9; }
+        h1 { text-align: center; color: #333; }
+        .upload-box { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); text-align: center; }
+        
+        .input-group { margin-bottom: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid #eee; }
+        .input-group:last-child { border-bottom: none; }
+        
+        button { background: #007bff; color: white; border: none; padding: 0.6rem 1.2rem; border-radius: 4px; cursor: pointer; font-size: 1rem; margin-top: 0.5rem;}
+        button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        
+        .file-list { margin-top: 2rem; }
+        .file-item { background: white; padding: 1rem; border-radius: 8px; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .file-info { display: flex; flex-direction: column; }
+        .file-name { font-weight: 500; }
+        .timer { font-size: 0.8rem; color: #666; margin-top: 4px;}
+        .download-btn { text-decoration: none; color: #007bff; font-weight: bold; border: 1px solid #007bff; padding: 0.4rem 0.8rem; border-radius: 4px; transition: all 0.2s; }
+        .download-btn:hover { background: #007bff; color: white; }
+        
+        #status { margin-top: 1rem; font-weight: bold; color: #555; }
+    </style>
+</head>
+<body>
+    <h1>Local File Share</h1>
+    
+    <div class="upload-box">
+        <!-- Single File Upload -->
+        <div class="input-group">
+            <h3>Option 1: Single File</h3>
+            <input type="file" id="fileInput">
+            <br>
+            <button onclick="uploadSingleFile()" id="fileBtn">Upload File</button>
+        </div>
+
+        <!-- Folder Upload -->
+        <div class="input-group">
+            <h3>Option 2: Entire Folder</h3>
+            <input type="file" id="folderInput" webkitdirectory directory multiple>
+            <br>
+            <button onclick="uploadFolder()" id="folderBtn">Zip & Upload Folder</button>
+        </div>
+
+        <p id="status"></p>
+    </div>
+
+    <div class="file-list" id="fileList">
+        <!-- Files appear here -->
+    </div>
+
+    <script>
+        const status = document.getElementById('status');
+
+        // 1. Logic for Single File
+        async function uploadSingleFile() {
+            const input = document.getElementById('fileInput');
+            if(input.files.length === 0) return alert("Select a file!");
+            
+            await sendFile(input.files[0], input.files[0].name);
+            input.value = ""; // reset
+        }
+
+        // 2. Logic for Folder (Zipping)
+        async function uploadFolder() {
+            const input = document.getElementById('folderInput');
+            if(input.files.length === 0) return alert("Select a folder!");
+
+            const folderName = input.files[0].webkitRelativePath.split('/')[0] || "folder";
+            
+            setStatus("Compressing folder...", true);
+
+            const zip = new JSZip();
+            
+            // Add all files to the zip object
+            for (let file of input.files) {
+                // webkitRelativePath keeps the folder structure (e.g., "MyFolder/sub/image.jpg")
+                zip.file(file.webkitRelativePath, file);
+            }
+
+            try {
+                // Generate the zip file
+                const content = await zip.generateAsync({type: "blob"});
+                await sendFile(content, folderName + ".zip");
+                input.value = ""; // reset
+            } catch(e) {
+                console.error(e);
+                setStatus("Error zipping folder.", false);
+            }
+        }
+
+        // Shared Upload Logic
+        async function sendFile(fileBlob, filename) {
+            const formData = new FormData();
+            // We must append the filename explicitly for Blobs
+            formData.append("file", fileBlob, filename);
+
+            setStatus(`Uploading ${filename}...`, true);
+            
+            try {
+                const res = await fetch('/upload', { method: 'POST', body: formData });
+                if(res.ok) {
+                    setStatus("Upload successful!", false);
+                    loadFiles();
+                } else {
+                    setStatus("Server rejected upload.", false);
+                }
+            } catch(e) {
+                setStatus("Network error.", false);
+            }
+        }
+
+        function setStatus(msg, disabled) {
+            status.innerText = msg;
+            document.getElementById('fileBtn').disabled = disabled;
+            document.getElementById('folderBtn').disabled = disabled;
+        }
+
+        async function loadFiles() {
+            try {
+                const res = await fetch('/files');
+                const files = await res.json();
+                const list = document.getElementById('fileList');
+                list.innerHTML = "";
+
+                if(files.length === 0) {
+                    list.innerHTML = "<p style='text-align:center; color:#999'>No active files.</p>";
+                    return;
+                }
+
+                files.forEach(f => {
+                    const div = document.createElement('div');
+                    div.className = 'file-item';
+                    
+                    // Format date nicely
+                    const date = new Date(f.created_at);
+                    const timeStr = date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                    
+                    div.innerHTML = `
+                        <div class="file-info">
+                            <span class="file-name">${f.filename}</span>
+                            <span class="timer">Uploaded: ${timeStr}</span>
+                        </div>
+                        <a href="/download/${f.id}" class="download-btn">Download</a>
+                    `;
+                    list.appendChild(div);
+                });
+            } catch(e) { console.error("Failed to load list"); }
+        }
+
+        loadFiles();
+        setInterval(loadFiles, 10000); 
+    </script>
+</body>
+</html>
