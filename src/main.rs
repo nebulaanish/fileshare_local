@@ -77,7 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(shared_state);
 
     // 5. Serve
-    let port = 3000;
+    let port = 3912;
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     
     // --- IP Detection Logic ---
